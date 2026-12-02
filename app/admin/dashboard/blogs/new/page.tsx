@@ -503,6 +503,7 @@ function EditorForm() {
   const [slugManuallyEdited, setSlugManuallyEdited] = useState(false);
   const [slugInvalid, setSlugInvalid] = useState(false);
   const [lastPublishedAt, setLastPublishedAt] = useState<string | null>(null);
+  const [entityStatus, setEntityStatus] = useState<'draft' | 'publish'>('draft');
   const [editingBlogId, setEditingBlogId] = useState<string | null>(null);
   const [showRevisions, setShowRevisions] = useState(false);
 
@@ -581,6 +582,7 @@ function EditorForm() {
           };
           setFormData(hydrated);
           setContent(data.content || '');
+          setEntityStatus(data.status === 'publish' ? 'publish' : 'draft');
           setLastPublishedAt(data.status === 'publish' ? data.updatedAt || null : null);
           setEditingBlogId(data._id || null);
           setSlugManuallyEdited(true);
@@ -599,6 +601,7 @@ function EditorForm() {
 
   useEffect(() => {
     if (!editSlug) {
+      setEntityStatus('draft');
       initialSnapshotRef.current = JSON.stringify({
         ...formData,
         content: '',
@@ -999,6 +1002,7 @@ function EditorForm() {
         return;
       }
       initialSnapshotRef.current = JSON.stringify({ ...formData, content });
+      setEntityStatus(action);
       // The provider lives in the dashboard layout, so this survives the redirect.
       showToast(
         'success',
@@ -1822,9 +1826,11 @@ function EditorForm() {
         onClose={() => setShowRevisions(false)}
         entityType="blog"
         entityId={editingBlogId}
+        isLive={entityStatus === 'publish'}
         currentDraft={{
           ...formData,
           content,
+          status: entityStatus,
         }}
         onRestore={(entity) => {
           editorBaseline.reset();
@@ -1862,6 +1868,7 @@ function EditorForm() {
 
           setFormData(restoredFormData);
           setContent(restoredContent);
+          setEntityStatus('draft');
           setLastPublishedAt(null);
 
           initialSnapshotRef.current = JSON.stringify({

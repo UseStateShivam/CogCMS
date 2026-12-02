@@ -395,6 +395,7 @@ function Editor() {
   const [currencySearch, setCurrencySearch] = useState('');
   const [savedSnapshot, setSavedSnapshot] = useState(JSON.stringify(empty));
   const [loading, setLoading] = useState(!!editSlug);
+  const [entityStatus, setEntityStatus] = useState<'draft' | 'publish'>('draft');
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [showRevisions, setShowRevisions] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -435,6 +436,7 @@ function Editor() {
       };
       setForm(initial);
       setSavedSnapshot(JSON.stringify(initial));
+      setEntityStatus('draft');
       return;
     }
     if (!site?.id) return;
@@ -460,6 +462,7 @@ function Editor() {
         };
         setForm(loaded);
         setSavedSnapshot(JSON.stringify(loaded));
+        setEntityStatus(data.status === 'publish' ? 'publish' : 'draft');
         setEditingEventId(data._id || data.id || null);
       })
       .catch((err) => {
@@ -596,6 +599,7 @@ function Editor() {
             .find((value) => typeof value === 'string');
         throw new Error(typeof first === 'string' ? first : body.error || 'Could not save event.');
       }
+      setEntityStatus(status);
       showToast(
         'success',
         status === 'publish' ? TOAST_MESSAGES.events.published : TOAST_MESSAGES.events.draftSaved,
@@ -1121,8 +1125,10 @@ function Editor() {
         onClose={() => setShowRevisions(false)}
         entityType="event"
         entityId={editingEventId}
+        isLive={entityStatus === 'publish'}
         currentDraft={{
           ...form,
+          status: entityStatus,
         }}
         onRestore={(entity) => {
           editorBaseline.reset();
@@ -1156,6 +1162,7 @@ function Editor() {
           };
           setForm(restored);
           setSavedSnapshot(JSON.stringify(restored));
+          setEntityStatus('draft');
           clearFormState();
           showToast('success', 'Version restored as draft successfully');
         }}

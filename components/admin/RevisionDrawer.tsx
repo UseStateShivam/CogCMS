@@ -42,8 +42,37 @@ export interface RevisionDrawerProps {
   entityType: 'blog' | 'event';
   entityId: string | null;
   currentDraft: Record<string, unknown>;
+  /** Whether the currently saved entity in CMS is live/published (`status === 'publish'`). */
+  isLive?: boolean;
   onRestore: (entity: Record<string, unknown>, snapshot: Record<string, unknown>) => void;
   authors?: Array<{ _id?: string; id?: string; name: string }>;
+}
+
+export function getRestoreConfirmationCopy({
+  entityType,
+  version,
+  isLive,
+}: {
+  entityType: 'blog' | 'event';
+  version: string;
+  isLive: boolean;
+}) {
+  const entityLabel = entityType === 'blog' ? 'post' : 'event';
+  if (isLive) {
+    return {
+      title: `Restore Version ${version} as draft?`,
+      warning: `This ${entityLabel} is live. Restoring will unpublish it until you click Publish.`,
+      description: `Restoring Version ${version} replaces your current draft and removes the public ${entityLabel} from the site immediately until it is published again.`,
+      confirmLabel: 'Unpublish & Restore as Draft',
+    };
+  }
+
+  return {
+    title: `Restore Version ${version} as draft?`,
+    warning: null,
+    description: `This action restores the content from Version ${version} into your editor as an unpublished draft. It will not be published live until you explicitly click Publish.`,
+    confirmLabel: 'Restore as Draft',
+  };
 }
 
 export function RevisionDrawer({
@@ -52,6 +81,7 @@ export function RevisionDrawer({
   entityType,
   entityId,
   currentDraft,
+  isLive,
   onRestore,
   authors: initialAuthors,
 }: RevisionDrawerProps) {
@@ -86,6 +116,13 @@ export function RevisionDrawer({
   const [bodyDisplayMode, setBodyDisplayMode] = useState<'visual' | 'diff'>('visual');
   const [isMaximized, setIsMaximized] = useState<boolean>(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
+
+  const isEntityLive = isLive ?? currentDraft?.status === 'publish';
+  const restoreCopy = getRestoreConfirmationCopy({
+    entityType,
+    version: selectedRevisionDetail?.version ?? '',
+    isLive: isEntityLive,
+  });
 
   const [authorMap, setAuthorMap] = useState<Record<string, string>>(() => {
     const map: Record<string, string> = {};
@@ -154,6 +191,7 @@ export function RevisionDrawer({
       setRevisions([]);
       setSelectedRevisionId(null);
       setSelectedRevisionDetail(null);
+      setConfirmRestoreOpen(false);
       setPage(1);
       setHasMore(false);
       return;
@@ -1107,6 +1145,11 @@ export function RevisionDrawer({
                       <span className="rounded-md bg-orange-100 border border-orange-200 px-2 py-0.5 text-xs font-semibold text-orange-800">
                         Current Editor Draft
                       </span>
+                      {isEntityLive && (
+                        <span className="rounded-md bg-emerald-100 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-800">
+                          Currently Live
+                        </span>
+                      )}
                     </div>
                     <p className="text-xs text-stone-500 mt-1 break-words">
                       Recorded on {new Date(selectedRevisionDetail.createdAt).toLocaleString()} by {selectedRevisionDetail.author.name} ({selectedRevisionDetail.author.email})
@@ -1136,12 +1179,29 @@ export function RevisionDrawer({
 
                 {/* In-Drawer Restore Confirmation Warning Banner */}
                 {confirmRestoreOpen && selectedRevisionDetail && selectedRevisionDetail._id === selectedRevisionId && (
-                  <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-3.5 sm:p-4 animate-in fade-in duration-150">
-                    <h4 className="text-sm font-semibold text-amber-900">
-                      Restore Version {selectedRevisionDetail.version} as draft?
+                  <div
+                    role="dialog"
+                    aria-label="Confirm revision restore"
+                    className={`mt-4 rounded-xl border p-3.5 sm:p-4 animate-in fade-in duration-150 ${
+                      isEntityLive
+                        ? 'border-rose-300 bg-rose-50'
+                        : 'border-amber-300 bg-amber-50'
+                    }`}
+                  >
+                    <h4 className={`text-sm font-semibold ${isEntityLive ? 'text-rose-950' : 'text-amber-900'}`}>
+                      {restoreCopy.title}
                     </h4>
-                    <p className="mt-1 text-xs text-amber-700 leading-relaxed">
-                      This action restores the content from Version {selectedRevisionDetail.version} into your editor as an unpublished draft. It will not be published live until you explicitly click Publish.
+                    {restoreCopy.warning && (
+                      <p role="alert" className="mt-1.5 text-xs font-semibold text-rose-900 leading-relaxed">
+                        {restoreCopy.warning}
+                      </p>
+                    )}
+                    <p
+                      className={`mt-1 text-xs leading-relaxed ${
+                        isEntityLive ? 'text-rose-800' : 'text-amber-700'
+                      }`}
+                    >
+                      {restoreCopy.description}
                     </p>
                     <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
                       <button
@@ -1155,9 +1215,13 @@ export function RevisionDrawer({
                         type="button"
                         disabled={restoring}
                         onClick={handleConfirmRestore}
-                        className="flex-1 sm:flex-initial rounded-lg bg-orange-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-orange-700 disabled:opacity-50 text-center min-h-[36px]"
+                        className={`flex-1 sm:flex-initial rounded-lg px-3 py-1.5 text-xs font-bold text-white shadow-xs disabled:opacity-50 text-center min-h-[36px] ${
+                          isEntityLive
+                            ? 'bg-rose-600 hover:bg-rose-700'
+                            : 'bg-orange-600 hover:bg-orange-700'
+                        }`}
                       >
-                        {restoring ? 'Restoring...' : `Restore as Draft`}
+                        {restoring ? 'Restoring...' : restoreCopy.confirmLabel}
                       </button>
                     </div>
                   </div>
