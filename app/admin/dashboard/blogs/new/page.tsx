@@ -27,6 +27,8 @@ import { useLeaveGuard } from '@/lib/admin/use-leave-guard';
 import { useEditorBaseline } from '@/lib/admin/use-editor-baseline';
 import { uploadImageDirect } from '@/lib/media/upload-client';
 import { RevisionDrawer } from '@/components/admin/RevisionDrawer';
+import { WritingAssistantPanel } from '@/components/admin/WritingAssistantPanel';
+import { blogToAssistantInput } from '@/lib/writing-assistant/adapters/blog';
 import { normalizeVideoEmbedUrl } from '@/lib/sanitize-blog-html';
 import {
   CLIENT_UPLOAD_OUTPUT_TYPE,
@@ -506,6 +508,7 @@ function EditorForm() {
   const [entityStatus, setEntityStatus] = useState<'draft' | 'publish'>('draft');
   const [editingBlogId, setEditingBlogId] = useState<string | null>(null);
   const [showRevisions, setShowRevisions] = useState(false);
+  const [showAssistant, setShowAssistant] = useState(false);
 
   // Tag Menu State
   const [showTagMenu, setShowTagMenu] = useState(false);
@@ -611,6 +614,31 @@ function EditorForm() {
   }, [editSlug]);
 
   const stats = useMemo(() => getContentStats(content), [content]);
+  const assistantInput = useMemo(
+    () =>
+      blogToAssistantInput({
+        formData,
+        content,
+        sitePrimaryDomain: site?.primaryDomain,
+      }),
+    [formData, content, site?.primaryDomain],
+  );
+  const handleFocusAssistantField = useCallback((targetField: string) => {
+    setShowAssistant(false);
+    if (targetField === 'content') {
+      requestAnimationFrame(() => quillRef.current?.focus?.());
+      return;
+    }
+    const openSeo =
+      targetField === 'slug' || targetField === 'metaTitle' || targetField === 'metaDescription';
+    if (openSeo) setIsSeoOpen(true);
+    // Defer focus until after the SEO section expands when targeting slug/meta inputs.
+    window.setTimeout(() => {
+      const element = document.querySelector<HTMLElement>(`[name="${targetField}"]`);
+      element?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      element?.focus();
+    }, openSeo ? 50 : 0);
+  }, []);
   const hasUnsavedChanges = JSON.stringify({ ...formData, content }) !== initialSnapshotRef.current;
   // The snapshot is empty until the blank form or the loaded post is recorded.
   const isDirty = initialSnapshotRef.current !== '' && hasUnsavedChanges;
@@ -1206,6 +1234,13 @@ function EditorForm() {
             className="rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-sm font-semibold text-stone-700 disabled:opacity-50"
           >
             Save draft
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowAssistant(true)}
+            className="rounded-xl border border-stone-300 bg-white px-3 py-2.5 text-sm font-semibold text-stone-700 hover:bg-stone-50"
+          >
+            Assistant
           </button>
           {editingBlogId && (
             <button
@@ -1821,6 +1856,12 @@ function EditorForm() {
         <PromptDialog request={promptRequest} onClose={() => setPromptRequest(null)} />
       )}
       <ConfirmDialog {...leaveGuard.dialogProps} />
+      <WritingAssistantPanel
+        isOpen={showAssistant}
+        onClose={() => setShowAssistant(false)}
+        input={assistantInput}
+        onFocusField={handleFocusAssistantField}
+      />
       <RevisionDrawer
         isOpen={showRevisions}
         onClose={() => setShowRevisions(false)}
