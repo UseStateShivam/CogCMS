@@ -1,11 +1,17 @@
-import { computeFleschReadingEase, countWords } from '../text';
+import {
+  computeFleschReadingEase,
+  countWords,
+  isLikelyEnglishText,
+  READABILITY_MIN_WORDS,
+  type ParsedHtmlData,
+} from '../text';
 import type { AssistantEntityType, AssistantFinding, AssistantInput, AssistantRule } from '../types';
 
+export { READABILITY_MIN_WORDS };
 export const SEO_TITLE_MIN = 30;
 export const SEO_TITLE_MAX = 60;
 export const META_DESC_MIN = 120;
 export const META_DESC_MAX = 160;
-export const READABILITY_MIN_WORDS = 50;
 
 function headingTargetField(entityType: AssistantEntityType): string {
   if (entityType === 'faq') return 'question';
@@ -84,12 +90,23 @@ export const requiredFieldsRule: AssistantRule = {
 
 export const readabilityRule: AssistantRule = {
   id: 'common.readability',
-  run(input: AssistantInput): AssistantFinding {
+  run(input: AssistantInput, htmlData: ParsedHtmlData): AssistantFinding {
     const targetField = bodyTargetField(input.entityType);
-    const result = computeFleschReadingEase(input.bodyText);
+    const source = htmlData.readabilityText || input.bodyText;
+
+    if (!isLikelyEnglishText(source)) {
+      return {
+        ruleId: 'common.readability',
+        severity: 'skipped',
+        targetField,
+        message: 'Readability is not evaluated for non-English text.',
+      };
+    }
+
+    const result = computeFleschReadingEase(source);
 
     if (!result) {
-      const wordCount = countWords(input.bodyText);
+      const wordCount = countWords(source);
       return {
         ruleId: 'common.readability',
         severity: 'skipped',

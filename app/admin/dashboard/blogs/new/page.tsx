@@ -624,7 +624,10 @@ function EditorForm() {
     [formData, content, site?.primaryDomain],
   );
   const handleFocusAssistantField = useCallback((targetField: string) => {
-    setShowAssistant(false);
+    // Only collapse on narrow viewports where the panel overlays the editor.
+    if (window.matchMedia('(max-width: 1023px)').matches) {
+      setShowAssistant(false);
+    }
     if (targetField === 'content') {
       requestAnimationFrame(() => quillRef.current?.focus?.());
       return;
@@ -1131,7 +1134,7 @@ function EditorForm() {
   ];
 
   return (
-    <div className="min-h-screen text-[#1a1a1a]">
+    <div className="min-h-screen text-[#1a1a1a] lg:flex lg:h-[100dvh] lg:flex-col lg:overflow-hidden">
       {/* Hidden file inputs */}
       <input
         type="file"
@@ -1142,7 +1145,7 @@ function EditorForm() {
       />
 
       {/* ── Sticky top bar ──────────────────────── */}
-      <div className="sticky top-0 z-50 bg-[#f8f6f3]/95 backdrop-blur-lg px-6 py-3.5 flex items-center justify-between border-b border-stone-200">
+      <div className="sticky top-0 z-50 shrink-0 bg-[#f8f6f3]/95 backdrop-blur-lg px-6 py-3.5 flex items-center justify-between border-b border-stone-200">
         <div className="flex items-center gap-4">
           <Link
             href="/admin/dashboard/blogs"
@@ -1237,8 +1240,13 @@ function EditorForm() {
           </button>
           <button
             type="button"
-            onClick={() => setShowAssistant(true)}
-            className="rounded-xl border border-stone-300 bg-white px-3 py-2.5 text-sm font-semibold text-stone-700 hover:bg-stone-50"
+            aria-pressed={showAssistant}
+            onClick={() => setShowAssistant((open) => !open)}
+            className={`rounded-xl border px-3 py-2.5 text-sm font-semibold transition-colors ${
+              showAssistant
+                ? 'border-stone-400 bg-stone-100 text-stone-900'
+                : 'border-stone-300 bg-white text-stone-700 hover:bg-stone-50'
+            }`}
           >
             Assistant
           </button>
@@ -1277,9 +1285,11 @@ function EditorForm() {
         </div>
       </div>
 
-      {/* ── Main editor canvas ─────────────────── */}
-      <main className="max-w-[860px] mx-auto px-6 pt-10 pb-32">
-        <div className="rounded-2xl border border-stone-200 bg-white p-8 shadow-sm">
+      {/* ── Main editor canvas + docked assistant ─ */}
+      <div className="flex min-h-0 flex-1 lg:overflow-hidden">
+        <main className="min-w-0 flex-1 lg:overflow-y-auto">
+          <div className="max-w-[860px] mx-auto px-6 pt-10 pb-32">
+            <div className="rounded-2xl border border-stone-200 bg-white p-8 shadow-sm">
           {/* ── Cover image with drag & drop ─────── */}
           <div className="mb-10 group">
             {formData.imageUrl ? (
@@ -1840,7 +1850,15 @@ function EditorForm() {
             )}
           </div>
         </div>
-      </main>
+          </div>
+        </main>
+        <WritingAssistantPanel
+          isOpen={showAssistant}
+          onClose={() => setShowAssistant(false)}
+          input={assistantInput}
+          onFocusField={handleFocusAssistantField}
+        />
+      </div>
 
       {/* ── Keyboard shortcuts modal ───────────── */}
       {showShortcuts && <ShortcutsPanel onClose={() => setShowShortcuts(false)} />}
@@ -1856,12 +1874,6 @@ function EditorForm() {
         <PromptDialog request={promptRequest} onClose={() => setPromptRequest(null)} />
       )}
       <ConfirmDialog {...leaveGuard.dialogProps} />
-      <WritingAssistantPanel
-        isOpen={showAssistant}
-        onClose={() => setShowAssistant(false)}
-        input={assistantInput}
-        onFocusField={handleFocusAssistantField}
-      />
       <RevisionDrawer
         isOpen={showRevisions}
         onClose={() => setShowRevisions(false)}

@@ -24,6 +24,7 @@ export interface ExtractedLink {
 export interface ParsedHtmlData {
   plainText: string;
   nonHeadingText: string;
+  readabilityText: string;
   paragraphs: ExtractedParagraph[];
   headings: ExtractedHeading[];
   images: ExtractedImage[];
@@ -104,6 +105,56 @@ const STOPWORDS = new Set([
   'using',
 ]);
 
+const ENGLISH_FUNCTION_WORDS = new Set([
+  'the',
+  'and',
+  'of',
+  'to',
+  'in',
+  'is',
+  'are',
+  'was',
+  'were',
+  'be',
+  'that',
+  'this',
+  'with',
+  'for',
+  'from',
+  'not',
+  'it',
+  'its',
+  'on',
+  'have',
+  'has',
+  'you',
+  'your',
+  'our',
+  'we',
+  'they',
+  'can',
+  'will',
+  'would',
+  'should',
+  'about',
+  'when',
+  'which',
+  'how',
+  'their',
+  'as',
+  'at',
+  'by',
+  'or',
+  'an',
+  'but',
+  'if',
+  'all',
+  'more',
+  'each',
+]);
+
+export const READABILITY_MIN_WORDS = 50;
+
 function normalizeWhitespace(value: string): string {
   return value.replace(/\s+/g, ' ').trim();
 }
@@ -111,7 +162,8 @@ function normalizeWhitespace(value: string): string {
 export function splitWords(text: string): string[] {
   const cleaned = normalizeWhitespace(text);
   if (!cleaned) return [];
-  return cleaned.match(/[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*/g) ?? [];
+  // Include Unicode letters and combining marks so non-Latin drafts are not counted as empty.
+  return cleaned.match(/[\p{L}\p{M}\p{N}]+(?:['’-][\p{L}\p{M}\p{N}]+)*/gu) ?? [];
 }
 
 export function countWords(text: string): number {
@@ -119,12 +171,19 @@ export function countWords(text: string): number {
 }
 
 export function splitSentences(text: string): string[] {
-  const cleaned = normalizeWhitespace(text);
-  if (!cleaned) return [];
-  return cleaned
-    .split(/(?<=[.!?])\s+/)
-    .map((segment) => segment.trim())
-    .filter((segment) => countWords(segment) > 0);
+  if (!text) return [];
+  const sentences: string[] = [];
+  for (const block of text.split(/\r?\n+/)) {
+    const cleaned = normalizeWhitespace(block);
+    if (!cleaned) continue;
+    for (const segment of cleaned.split(/(?<=[.!?])\s+/)) {
+      const trimmed = segment.trim();
+      if (countWords(trimmed) > 0) {
+        sentences.push(trimmed);
+      }
+    }
+  }
+  return sentences;
 }
 
 function stripNonContentNodes(root: HTMLElement): void {
@@ -133,12 +192,21 @@ function stripNonContentNodes(root: HTMLElement): void {
   }
 }
 
-function addBlockSpacing(html: string): string {
-  // Insert spaces at block tag boundaries so node-html-parser does not glue adjacent words together.
-  return html.replace(
-    /<\/?(?:p|div|br|li|ul|ol|h[1-6]|blockquote|pre|tr|td|th|section|article|hr)\b[^>]*>/gi,
-    ' ',
-  );
+function extractBlockText(root: HTMLElement): string {
+  // Collapse raw HTML source newlines first so wrapped prose stays one sentence,
+  // then turn block element boundaries into newlines for sentence splitting.
+  const blockBroken = root
+    .toString()
+    .replace(/\s+/g, ' ')
+    .replace(
+      /(?:<\/?(?:p|div|br|li|ul|ol|h[1-6]|blockquote|pre|tr|td|th|section|article|hr)\b[^>]*>)+/gi,
+      '\n',
+    );
+  return parse(blockBroken)
+    .text.split(/\r?\n+/)
+    .map(normalizeWhitespace)
+    .filter(Boolean)
+    .join('\n');
 }
 
 export function extractHtmlDocumentData(html: string): ParsedHtmlData {
@@ -146,6 +214,7 @@ export function extractHtmlDocumentData(html: string): ParsedHtmlData {
     return {
       plainText: '',
       nonHeadingText: '',
+      readabilityText: '',
       paragraphs: [],
       headings: [],
       images: [],
@@ -193,22 +262,47 @@ export function extractHtmlDocumentData(html: string): ParsedHtmlData {
     }
   }
 
-  const plainText = normalizeWhitespace(parse(addBlockSpacing(root.toString())).text);
+  const readabilityText = extractBlockText(root);
+  const plainText = normalizeWhitespace(readabilityText);
 
   // Exclude heading elements so subheadings inside the body cannot satisfy early-answer checks.
   for (const heading of headingEls) {
     heading.remove();
   }
-  const nonHeadingText = normalizeWhitespace(parse(addBlockSpacing(root.toString())).text);
+  const nonHeadingText = normalizeWhitespace(extractBlockText(root));
 
   return {
     plainText,
     nonHeadingText,
+    readabilityText,
     paragraphs,
     headings,
     images,
     links,
   };
+}
+
+export function isLikelyEnglishText(text: string): boolean {
+  const totalLetters = (text.match(/\p{L}/gu) ?? []).length;
+  if (totalLetters === 0) return true;
+
+  const asciiLetters = (text.match(/[A-Za-z]/g) ?? []).length;
+  if (asciiLetters / totalLetters < 0.85) return false;
+
+  // Catch accented Latin-script languages (e.g., Spanish, French, German) at evaluation length
+  // without penalizing English drafts that include occasional loanwords like "café".
+  if (asciiLetters < totalLetters) {
+    const words = splitWords(text);
+    if (words.length >= READABILITY_MIN_WORDS) {
+      let englishMatches = 0;
+      for (const word of words) {
+        if (ENGLISH_FUNCTION_WORDS.has(word.toLowerCase())) englishMatches += 1;
+      }
+      if (englishMatches / words.length < 0.05) return false;
+    }
+  }
+
+  return true;
 }
 
 export function estimateSyllables(rawWord: string): number {
@@ -222,9 +316,11 @@ export function estimateSyllables(rawWord: string): number {
 }
 
 export function computeFleschReadingEase(text: string): ReadabilityResult | null {
+  if (!isLikelyEnglishText(text)) return null;
+
   const words = splitWords(text);
   const wordCount = words.length;
-  if (wordCount < 50) return null;
+  if (wordCount < READABILITY_MIN_WORDS) return null;
 
   const sentences = splitSentences(text);
   const sentenceCount = Math.max(1, sentences.length);
@@ -248,12 +344,12 @@ export function extractHeadingKeywords(heading: string): string[] {
   const cleaned = heading
     .toLowerCase()
     .replace(/['’]s\b/g, '')
-    .replace(/[^a-z0-9\s-]+/g, ' ');
+    // Treat hyphens as separators so "Zero-Trust" and "Zero trust" produce identical keywords.
+    .replace(/[^a-z0-9\s]+/g, ' ');
 
   const seen = new Set<string>();
   const keywords: string[] = [];
-  for (const part of cleaned.split(/\s+/)) {
-    const token = part.replace(/^-+|-+$/g, '');
+  for (const token of cleaned.split(/\s+/)) {
     if (token.length < 2 || STOPWORDS.has(token) || seen.has(token)) continue;
     seen.add(token);
     keywords.push(token);
@@ -265,7 +361,7 @@ export function countKeywordMatches(keywords: string[], windowText: string): num
   const normalized = windowText.toLowerCase();
   let matches = 0;
   for (const keyword of keywords) {
-    const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/-/g, '[\\s-]+');
     // Use word boundaries so short terms like "ai" or "hr" do not match inside "said" or "three".
     const pattern = new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`, 'i');
     if (pattern.test(normalized)) {

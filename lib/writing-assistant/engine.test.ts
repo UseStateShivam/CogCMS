@@ -8,6 +8,7 @@ import {
   extractHtmlDocumentData,
   isFilenameLikeAlt,
   isInternalHref,
+  splitSentences,
 } from './text';
 import type { AssistantInput } from './types';
 
@@ -265,5 +266,99 @@ describe('writing assistant rules (Phase 1 — Blogs)', () => {
     expect(
       extractHtmlDocumentData('<h2>Title</h2><p>Answer starts here.</p>').nonHeadingText,
     ).toBe('Answer starts here.');
+  });
+
+  it('treats list items and other block elements as separate sentences for readability', () => {
+    const html = [
+      '<h2>Checklist</h2>',
+      '<ul>',
+      '<li>Keep every item short and clear</li>',
+      '<li>Use simple words your readers know</li>',
+      '<li>Link to one related guide inside the body</li>',
+      '</ul>',
+      '<blockquote>Short quotes improve scan speed</blockquote>',
+      '<div>Break up walls of text with headings</div>',
+      '<p>This wrapped line\ncontinues as one single sentence across source newlines.</p>',
+    ].join('');
+    const parsed = extractHtmlDocumentData(html);
+    const sentences = splitSentences(parsed.readabilityText);
+
+    expect(sentences).toEqual([
+      'Checklist',
+      'Keep every item short and clear',
+      'Use simple words your readers know',
+      'Link to one related guide inside the body',
+      'Short quotes improve scan speed',
+      'Break up walls of text with headings',
+      'This wrapped line continues as one single sentence across source newlines.',
+    ]);
+
+    const listDraft = makeBlogInput({
+      bodyHtml: `<ul>${Array.from({ length: 12 }, (_, i) => `<li>Step ${i + 1} keeps each clear note brief</li>`).join('')}</ul>`,
+    });
+    const listReadability = computeFleschReadingEase(
+      extractHtmlDocumentData(listDraft.bodyHtml).readabilityText,
+    );
+    expect(listReadability).not.toBeNull();
+    expect(listReadability!.sentenceCount).toBe(12);
+    expect(listReadability!.avgSentenceWords).toBeLessThan(10);
+    expect(findRule(listDraft, 'common.readability')?.severity).toBe('pass');
+  });
+
+  it('keeps non-English body text non-empty and marks readability as skipped', () => {
+    const hindiDraft = makeBlogInput({
+      bodyHtml: '<p>नमस्ते दुनिया। यह एक हिंदी लेख का परीक्षण ड्राफ्ट है और इसमें पर्याप्त शब्द हैं।</p>',
+    });
+    expect(findRule(hindiDraft, 'common.required.body')?.severity).toBe('pass');
+    const hindiReadability = findRule(hindiDraft, 'common.readability');
+    expect(hindiReadability?.severity).toBe('skipped');
+    expect(hindiReadability?.message).toContain('non-English');
+
+    const japaneseDraft = makeBlogInput({
+      bodyHtml: '<p>これは日本語のブログ記事のテストです。空として扱われません。</p>',
+    });
+    expect(findRule(japaneseDraft, 'common.required.body')?.severity).toBe('pass');
+    expect(findRule(japaneseDraft, 'common.readability')?.severity).toBe('skipped');
+
+    const spanishBody = Array.from(
+      { length: 8 },
+      () => 'Este artículo explica cómo escribir guías claras y útiles para cada equipo.',
+    ).join(' ');
+    const spanishDraft = makeBlogInput({ bodyHtml: `<p>${spanishBody}</p>` });
+    expect(findRule(spanishDraft, 'common.required.body')?.severity).toBe('pass');
+    const spanishReadability = findRule(spanishDraft, 'common.readability');
+    expect(spanishReadability?.severity).toBe('skipped');
+    expect(spanishReadability?.message).toContain('non-English');
+
+    const englishWithLoanword = makeBlogInput({
+      bodyHtml: `<p>The local café hosts our team every Friday morning. ${repeatWords(60, 'We write simple guides that help our readers solve daily tasks.')}</p>`,
+    });
+    expect(findRule(englishWithLoanword, 'common.readability')?.severity).toBe('pass');
+  });
+
+  it('treats hyphenated and spaced terms like "Zero-Trust" and "Zero trust" identically', () => {
+    expect(extractHeadingKeywords('How Zero-Trust Auth Works')).toEqual(
+      extractHeadingKeywords('How Zero Trust Auth Works'),
+    );
+    expect(countKeywordMatches(['zero-trust'], 'Zero trust verifies every request.')).toBe(1);
+    expect(countKeywordMatches(['zero-trust'], 'Zero-Trust verifies every request.')).toBe(1);
+
+    const spacedOpener =
+      'Zero trust verifies every single user request before granting internal access.';
+    const hyphenOpener =
+      'Zero-Trust verifies every single user request before granting internal access.';
+
+    const hyphenTitleSpacedBody = makeBlogInput({
+      heading: 'Zero-Trust Auth Guide',
+      bodyHtml: `<p>${spacedOpener} ${repeatWords(110)}</p>`,
+    });
+    expect(findRule(hyphenTitleSpacedBody, 'long_form.early_answer')?.severity).toBe('pass');
+
+    const spacedTitleHyphenBody = makeBlogInput({
+      heading: 'Zero trust Auth Guide',
+      bodyHtml: `<p>${hyphenOpener} ${repeatWords(110)}</p>`,
+    });
+    expect(countKeywordMatches(extractHeadingKeywords('Zero trust Auth Guide'), hyphenOpener)).toBe(2);
+    expect(findRule(spacedTitleHyphenBody, 'long_form.early_answer')?.severity).toBe('pass');
   });
 });
