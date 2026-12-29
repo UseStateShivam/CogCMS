@@ -27,6 +27,8 @@ import { useLeaveGuard } from '@/lib/admin/use-leave-guard';
 import { useEditorBaseline } from '@/lib/admin/use-editor-baseline';
 import { uploadImageDirect } from '@/lib/media/upload-client';
 import { RevisionDrawer } from '@/components/admin/RevisionDrawer';
+import { WritingAssistantPanel } from '@/components/admin/WritingAssistantPanel';
+import { blogToAssistantInput } from '@/lib/writing-assistant/adapters/blog';
 import { normalizeVideoEmbedUrl } from '@/lib/sanitize-blog-html';
 import {
   CLIENT_UPLOAD_OUTPUT_TYPE,
@@ -506,6 +508,7 @@ function EditorForm() {
   const [entityStatus, setEntityStatus] = useState<'draft' | 'publish'>('draft');
   const [editingBlogId, setEditingBlogId] = useState<string | null>(null);
   const [showRevisions, setShowRevisions] = useState(false);
+  const [showAssistant, setShowAssistant] = useState(false);
 
   // Tag Menu State
   const [showTagMenu, setShowTagMenu] = useState(false);
@@ -611,6 +614,34 @@ function EditorForm() {
   }, [editSlug]);
 
   const stats = useMemo(() => getContentStats(content), [content]);
+  const assistantInput = useMemo(
+    () =>
+      blogToAssistantInput({
+        formData,
+        content,
+        sitePrimaryDomain: site?.primaryDomain,
+      }),
+    [formData, content, site?.primaryDomain],
+  );
+  const handleFocusAssistantField = useCallback((targetField: string) => {
+    // Only collapse on narrow viewports where the panel overlays the editor.
+    if (window.matchMedia('(max-width: 1023px)').matches) {
+      setShowAssistant(false);
+    }
+    if (targetField === 'content') {
+      requestAnimationFrame(() => quillRef.current?.focus?.());
+      return;
+    }
+    const openSeo =
+      targetField === 'slug' || targetField === 'metaTitle' || targetField === 'metaDescription';
+    if (openSeo) setIsSeoOpen(true);
+    // Defer focus until after the SEO section expands when targeting slug/meta inputs.
+    window.setTimeout(() => {
+      const element = document.querySelector<HTMLElement>(`[name="${targetField}"]`);
+      element?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      element?.focus();
+    }, openSeo ? 50 : 0);
+  }, []);
   const hasUnsavedChanges = JSON.stringify({ ...formData, content }) !== initialSnapshotRef.current;
   // The snapshot is empty until the blank form or the loaded post is recorded.
   const isDirty = initialSnapshotRef.current !== '' && hasUnsavedChanges;
@@ -1103,7 +1134,7 @@ function EditorForm() {
   ];
 
   return (
-    <div className="min-h-screen text-[#1a1a1a]">
+    <div className="min-h-screen text-[#1a1a1a] lg:flex lg:h-[100dvh] lg:flex-col lg:overflow-hidden">
       {/* Hidden file inputs */}
       <input
         type="file"
@@ -1114,7 +1145,7 @@ function EditorForm() {
       />
 
       {/* ── Sticky top bar ──────────────────────── */}
-      <div className="sticky top-0 z-50 bg-[#f8f6f3]/95 backdrop-blur-lg px-6 py-3.5 flex items-center justify-between border-b border-stone-200">
+      <div className="sticky top-0 z-50 shrink-0 bg-[#f8f6f3]/95 backdrop-blur-lg px-6 py-3.5 flex items-center justify-between border-b border-stone-200">
         <div className="flex items-center gap-4">
           <Link
             href="/admin/dashboard/blogs"
@@ -1207,6 +1238,18 @@ function EditorForm() {
           >
             Save draft
           </button>
+          <button
+            type="button"
+            aria-pressed={showAssistant}
+            onClick={() => setShowAssistant((open) => !open)}
+            className={`rounded-xl border px-3 py-2.5 text-sm font-semibold transition-colors ${
+              showAssistant
+                ? 'border-stone-400 bg-stone-100 text-stone-900'
+                : 'border-stone-300 bg-white text-stone-700 hover:bg-stone-50'
+            }`}
+          >
+            Assistant
+          </button>
           {editingBlogId && (
             <button
               type="button"
@@ -1242,9 +1285,11 @@ function EditorForm() {
         </div>
       </div>
 
-      {/* ── Main editor canvas ─────────────────── */}
-      <main className="max-w-[860px] mx-auto px-6 pt-10 pb-32">
-        <div className="rounded-2xl border border-stone-200 bg-white p-8 shadow-sm">
+      {/* ── Main editor canvas + docked assistant ─ */}
+      <div className="flex min-h-0 flex-1 lg:overflow-hidden">
+        <main className="min-w-0 flex-1 lg:overflow-y-auto">
+          <div className="max-w-[860px] mx-auto px-6 pt-10 pb-32">
+            <div className="rounded-2xl border border-stone-200 bg-white p-8 shadow-sm">
           {/* ── Cover image with drag & drop ─────── */}
           <div className="mb-10 group">
             {formData.imageUrl ? (
@@ -1805,7 +1850,15 @@ function EditorForm() {
             )}
           </div>
         </div>
-      </main>
+          </div>
+        </main>
+        <WritingAssistantPanel
+          isOpen={showAssistant}
+          onClose={() => setShowAssistant(false)}
+          input={assistantInput}
+          onFocusField={handleFocusAssistantField}
+        />
+      </div>
 
       {/* ── Keyboard shortcuts modal ───────────── */}
       {showShortcuts && <ShortcutsPanel onClose={() => setShowShortcuts(false)} />}
