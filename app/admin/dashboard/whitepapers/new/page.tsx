@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useMemo, useState, type ChangeEvent } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState, type ChangeEvent } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
@@ -11,6 +11,8 @@ import { useSite } from '@/components/admin/site-provider';
 import { useToast } from '@/components/admin/toast-provider';
 import { TOAST_MESSAGES } from '@/components/admin/toast-messages';
 import { ConfirmDialog } from '@/components/admin/confirm-dialog';
+import { WritingAssistantPanel } from '@/components/admin/WritingAssistantPanel';
+import { whitepaperToAssistantInput } from '@/lib/writing-assistant/adapters/whitepaper';
 import { makeFormStateKey, useSessionFormState } from '@/lib/admin/session-form-state';
 import { useLeaveGuard } from '@/lib/admin/use-leave-guard';
 import { useEditorBaseline } from '@/lib/admin/use-editor-baseline';
@@ -213,6 +215,28 @@ function WhitepaperEditorForm() {
     },
   });
   const leaveGuard = useLeaveGuard(isDirty, clearFormState);
+  const [showAssistant, setShowAssistant] = useState(false);
+
+  const assistantInput = useMemo(
+    () =>
+      whitepaperToAssistantInput({
+        formData,
+        sitePrimaryDomain: site?.primaryDomain,
+      }),
+    [formData, site?.primaryDomain],
+  );
+
+  const handleFocusAssistantField = useCallback((targetField: string) => {
+    if (window.matchMedia('(max-width: 1023px)').matches) {
+      setShowAssistant(false);
+    }
+    const element =
+      targetField === 'content'
+        ? document.querySelector<HTMLElement>('.whitepaper-content .ql-editor')
+        : document.querySelector<HTMLElement>(`[name="${targetField}"]`);
+    element?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    element?.focus();
+  }, []);
 
   const computedReadTime = useMemo(() => estimateReadTime(formData.content), [formData.content]);
   const quillModules = useMemo(
@@ -391,43 +415,64 @@ function WhitepaperEditorForm() {
   };
 
   return (
-    <section className="mx-auto max-w-7xl px-5 py-8 sm:px-8 sm:py-12">
-      <div className="flex flex-col gap-5 border-b border-stone-200 pb-7 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <Link
-            href="/admin/dashboard/whitepapers"
-            className="text-sm font-medium text-orange-700 hover:text-orange-800"
-          >
-            ← Whitepapers
-          </Link>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight">
-            {editSlug ? 'Edit whitepaper' : 'New whitepaper'}
-          </h1>
-        </div>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => handleSubmit('draft')}
-            disabled={loading || loadingData}
-            className="rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-sm font-semibold text-stone-700 disabled:opacity-50"
-          >
-            Save draft
-          </button>
-          <button
-            type="button"
-            onClick={() => handleSubmit('publish')}
-            disabled={loading || loadingData}
-            className="rounded-xl bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-orange-700 disabled:opacity-50"
-          >
-            {loading ? 'Saving…' : 'Publish'}
-          </button>
+    <div className="min-h-screen lg:flex lg:h-[100dvh] lg:flex-col lg:overflow-hidden">
+      <div className="shrink-0 border-b border-stone-200 bg-[#f8f6f3]/95 px-5 py-5 backdrop-blur-lg sm:px-8">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <Link
+              href="/admin/dashboard/whitepapers"
+              className="text-sm font-medium text-orange-700 hover:text-orange-800"
+            >
+              ← Whitepapers
+            </Link>
+            <h1 className="mt-2 text-3xl font-semibold tracking-tight">
+              {editSlug ? 'Edit whitepaper' : 'New whitepaper'}
+            </h1>
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => handleSubmit('draft')}
+              disabled={loading || loadingData}
+              className="rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-sm font-semibold text-stone-700 disabled:opacity-50"
+            >
+              Save draft
+            </button>
+            <button
+              type="button"
+              aria-pressed={showAssistant}
+              onClick={() => setShowAssistant((open) => !open)}
+              className={`rounded-xl border px-3 py-2.5 text-sm font-semibold transition-colors ${
+                showAssistant
+                  ? 'border-stone-400 bg-stone-100 text-stone-900'
+                  : 'border-stone-300 bg-white text-stone-700 hover:bg-stone-50'
+              }`}
+            >
+              Assistant
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSubmit('publish')}
+              disabled={loading || loadingData}
+              className="rounded-xl bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-orange-700 disabled:opacity-50"
+            >
+              {loading ? 'Saving…' : 'Publish'}
+            </button>
+          </div>
         </div>
       </div>
 
-      {loadingData ? (
-        <p className="py-12 text-sm text-stone-500">Loading whitepaper…</p>
-      ) : (
-        <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_520px] lg:items-start">
+      <div className="flex min-h-0 flex-1 lg:overflow-hidden">
+        <main className="min-w-0 flex-1 lg:overflow-y-auto">
+          <section className="mx-auto max-w-7xl px-5 py-8 sm:px-8">
+            {loadingData ? (
+              <p className="py-12 text-sm text-stone-500">Loading whitepaper…</p>
+            ) : (
+              <div
+                className={`grid gap-6 lg:items-start ${
+                  showAssistant ? 'grid-cols-1' : 'lg:grid-cols-[minmax(0,1fr)_520px]'
+                }`}
+              >
           <div className="space-y-5 rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
             <div className="grid gap-4 sm:grid-cols-2">
               <Field
@@ -567,7 +612,7 @@ function WhitepaperEditorForm() {
               <label className="text-xs font-semibold uppercase tracking-wider text-stone-500">
                 Whitepaper Content
               </label>
-              <div className="mt-2 min-h-[420px] rounded-xl border border-stone-200 bg-white p-1">
+              <div className="whitepaper-content mt-2 min-h-[420px] rounded-xl border border-stone-200 bg-white p-1">
                 <div
                   id="whitepaper-editor-toolbar"
                   className="rounded-t-lg border-b border-stone-200 bg-stone-50 px-2 py-1.5"
@@ -607,7 +652,11 @@ function WhitepaperEditorForm() {
             </div>
           </div>
 
-          <aside className="sticky top-6 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
+          <aside
+            className={`rounded-2xl border border-stone-200 bg-white p-5 shadow-sm ${
+              showAssistant ? '' : 'sticky top-6'
+            }`}
+          >
             <div className="mb-4">
               <h2 className="text-sm font-semibold">Live preview</h2>
               <p className="mt-1 text-xs text-stone-500">
@@ -623,10 +672,19 @@ function WhitepaperEditorForm() {
               URL: {site?.publicPaths.whitepapers ?? '/whitepapers'}/{formData.slug || 'your-slug'}
             </p>
           </aside>
-        </div>
-      )}
+              </div>
+            )}
+          </section>
+        </main>
+        <WritingAssistantPanel
+          isOpen={showAssistant}
+          onClose={() => setShowAssistant(false)}
+          input={assistantInput}
+          onFocusField={handleFocusAssistantField}
+        />
+      </div>
       <ConfirmDialog {...leaveGuard.dialogProps} />
-    </section>
+    </div>
   );
 }
 

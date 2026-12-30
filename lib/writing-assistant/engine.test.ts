@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { blogToAssistantInput } from './adapters/blog';
+import { eventToAssistantInput } from './adapters/event';
+import { faqToAssistantInput } from './adapters/faq';
+import { releaseNoteToAssistantInput } from './adapters/release-note';
+import { whitepaperToAssistantInput } from './adapters/whitepaper';
 import { evaluateAssistantInput } from './engine';
 import {
   computeFleschReadingEase,
@@ -125,18 +129,29 @@ describe('writing assistant rules (Phase 1 — Blogs)', () => {
     );
   });
 
-  it('validates SEO title and meta description lengths and omits them when seo is null', () => {
+  it('validates title, meta title, and meta description independently and omits them when seo is null', () => {
     const valid = makeBlogInput();
+    expect(findRule(valid, 'title.length')?.severity).toBe('pass');
     expect(findRule(valid, 'seo.title.length')?.severity).toBe('pass');
     expect(findRule(valid, 'seo.meta_description.length')?.severity).toBe('pass');
+
+    const emptyMetaTitle = makeBlogInput({
+      seo: { metaTitle: '', metaDescription: valid.seo!.metaDescription },
+    });
+    expect(findRule(emptyMetaTitle, 'title.length')?.severity).toBe('pass');
+    expect(findRule(emptyMetaTitle, 'title.length')?.targetField).toBe('title');
+    expect(findRule(emptyMetaTitle, 'seo.title.length')?.severity).toBe('warning');
+    expect(findRule(emptyMetaTitle, 'seo.title.length')?.targetField).toBe('metaTitle');
 
     const badSeo = makeBlogInput({
       seo: { metaTitle: 'Short', metaDescription: 'Too short summary.' },
     });
+    expect(findRule(badSeo, 'title.length')?.severity).toBe('pass');
     expect(findRule(badSeo, 'seo.title.length')?.severity).toBe('warning');
     expect(findRule(badSeo, 'seo.meta_description.length')?.severity).toBe('warning');
 
     const noSeo = makeBlogInput({ seo: null });
+    expect(findRule(noSeo, 'title.length')).toBeUndefined();
     expect(findRule(noSeo, 'seo.title.length')).toBeUndefined();
     expect(findRule(noSeo, 'seo.meta_description.length')).toBeUndefined();
   });
@@ -360,5 +375,212 @@ describe('writing assistant rules (Phase 1 — Blogs)', () => {
     });
     expect(countKeywordMatches(extractHeadingKeywords('Zero trust Auth Guide'), hyphenOpener)).toBe(2);
     expect(findRule(spacedTitleHyphenBody, 'long_form.early_answer')?.severity).toBe('pass');
+  });
+});
+
+describe('writing assistant rules (Whitepapers)', () => {
+  it('reuses long-form and SEO checks while omitting cover alt when media is undefined', () => {
+    const input = whitepaperToAssistantInput({
+      formData: {
+        title: 'AI Search Benchmarks for B2B Teams',
+        slug: 'ai-search-benchmarks',
+        description: 'Research summary of citation patterns across major answer engines.',
+        metaTitle: 'AI Search Benchmarks for B2B Teams',
+        metaDescription:
+          'Explore how B2B engineering teams measure AI search citations with clear methodology, structured headings, and practical recommendations.',
+        content: `<p>AI search benchmarks help B2B teams measure how often answer engines cite their guides. ${repeatWords(60)}</p><h2>Methodology</h2><p>Read our <a href="/blogs/aeo-basics">AEO basics guide</a> and review this chart <img src="/chart.png"> ${repeatWords(60)}</p>`,
+      },
+      sitePrimaryDomain: 'https://example.com',
+    });
+
+    const report = evaluateAssistantInput(input);
+    const byId = (id: string) => report.findings.find((f) => f.ruleId === id);
+
+    expect(input.entityType).toBe('whitepaper');
+    expect(input.summary).toContain('Research summary');
+    expect(input.media).toBeUndefined();
+    expect(byId('long_form.cover_image_alt')).toBeUndefined();
+    expect(byId('long_form.inline_image_alt')?.severity).toBe('warning');
+    expect(byId('seo.meta_description.length')?.severity).toBe('pass');
+    expect(byId('long_form.headings')?.severity).toBe('pass');
+    expect(byId('long_form.internal_links')?.severity).toBe('pass');
+    expect(byId('long_form.early_answer')?.severity).toBe('pass');
+  });
+});
+
+describe('writing assistant rules (FAQs)', () => {
+  it('omits SEO checks and uses FAQ-specific required labels', () => {
+    const blank = evaluateAssistantInput(
+      faqToAssistantInput({ formData: { question: '', answer: '' } }),
+    );
+    const byId = (id: string) => blank.findings.find((f) => f.ruleId === id);
+
+    expect(byId('seo.title.length')).toBeUndefined();
+    expect(byId('seo.meta_description.length')).toBeUndefined();
+    expect(byId('common.required.heading')?.message).toBe('Question is required.');
+    expect(byId('common.required.body')?.message).toBe('Answer is empty.');
+    expect(byId('faq.question.user_phrasing')?.severity).toBe('skipped');
+    expect(byId('faq.answer.brevity')?.severity).toBe('skipped');
+  });
+
+  it('validates user-style question phrasing including curly apostrophes', () => {
+    const check = (question: string) =>
+      evaluateAssistantInput(
+        faqToAssistantInput({
+          formData: {
+            question,
+            answer: 'Open Site Settings, select API Keys, and rotate the active key safely.',
+          },
+        }),
+      ).findings.find((f) => f.ruleId === 'faq.question.user_phrasing');
+
+    expect(check('How do I rotate a site API key?')?.severity).toBe('pass');
+    expect(check('What’s included in the team plan?')?.severity).toBe('pass');
+    expect(check('API Key Rotation')?.severity).toBe('warning');
+    expect(check('Pricing?')?.severity).toBe('warning');
+    expect(check('क्या यह हिंदी प्रश्न है?')?.severity).toBe('skipped');
+  });
+
+  it('flags overly brief, wordy, or multi-sentence FAQ answers', () => {
+    const check = (answer: string) =>
+      evaluateAssistantInput(
+        faqToAssistantInput({
+          formData: { question: 'How does billing work?', answer },
+        }),
+      ).findings.find((f) => f.ruleId === 'faq.answer.brevity');
+
+    expect(check('Yes.')?.message).toBe('Answer is very short (1 word).');
+    expect(check('Monthly billing.')?.severity).toBe('warning');
+    expect(
+      check('Plans are billed monthly with no annual lock-in. You can upgrade or cancel anytime from settings.')?.severity,
+    ).toBe('pass');
+    expect(check(repeatWords(90))?.severity).toBe('warning');
+    expect(
+      check('First fact here. Second fact here. Third fact here. Fourth fact here. Fifth fact here.')?.severity,
+    ).toBe('warning');
+  });
+});
+
+describe('writing assistant rules (Events)', () => {
+  function makeEvent(overrides: Partial<Parameters<typeof eventToAssistantInput>[0]['formData']> = {}) {
+    return eventToAssistantInput({
+      formData: {
+        title: 'Building Reliable Editorial Workflows',
+        slug: 'reliable-editorial-workflows',
+        summary: 'Join our live workshop to learn practical habits for structured multi-site publishing.',
+        content: `<p>We cover editorial workflows, reviews, and publishing safeguards for teams. ${repeatWords(55)}</p>`,
+        imageUrl: '',
+        imageAlt: '',
+        startAt: '2027-02-10T10:00',
+        endAt: '2027-02-10T11:30',
+        timeZone: 'Asia/Kolkata',
+        format: 'online',
+        location: '',
+        onlineUrl: 'https://events.example.com/live',
+        metaTitle: 'Building Reliable Editorial Workflows',
+        metaDescription:
+          'Join our live online workshop covering structured publishing workflows, review checklists, and safe multi-site releases for editorial teams.',
+        ...overrides,
+      },
+      sitePrimaryDomain: 'https://example.com',
+    });
+  }
+
+  it('validates schedule chronology and IANA time zones', () => {
+    const byId = (overrides: Parameters<typeof makeEvent>[0], id: string) =>
+      evaluateAssistantInput(makeEvent(overrides)).findings.find((f) => f.ruleId === id);
+
+    expect(byId({}, 'event.schedule')?.severity).toBe('pass');
+    expect(byId({ startAt: '' }, 'event.schedule')?.severity).toBe('warning');
+    expect(byId({ endAt: '' }, 'event.schedule')?.severity).toBe('warning');
+    expect(byId({ endAt: '2027-02-10T09:00' }, 'event.schedule')?.severity).toBe('warning');
+    expect(byId({ timeZone: 'Mars/Olympus' }, 'event.schedule')?.severity).toBe('warning');
+  });
+
+  it('checks location and online URL based on event format', () => {
+    const byId = (overrides: Parameters<typeof makeEvent>[0], id: string) =>
+      evaluateAssistantInput(makeEvent(overrides)).findings.find((f) => f.ruleId === id);
+
+    expect(byId({ format: 'online', onlineUrl: '' }, 'event.location')?.severity).toBe('warning');
+    expect(byId({ format: 'online', onlineUrl: 'meet.example.com' }, 'event.location')?.severity).toBe('warning');
+    expect(byId({ format: 'online' }, 'event.location')?.severity).toBe('pass');
+
+    expect(byId({ format: 'in-person', location: '', onlineUrl: '' }, 'event.location')?.severity).toBe('warning');
+    expect(byId({ format: 'in-person', location: 'Bengaluru HQ', onlineUrl: '' }, 'event.location')?.severity).toBe('pass');
+
+    expect(byId({ format: 'hybrid', location: 'Bengaluru HQ', onlineUrl: '' }, 'event.location')?.severity).toBe('warning');
+    expect(byId({ format: 'hybrid', location: '', onlineUrl: 'https://events.example.com/live' }, 'event.location')?.severity).toBe('warning');
+    expect(byId({ format: 'hybrid', location: 'Bengaluru HQ', onlineUrl: 'https://events.example.com/live' }, 'event.location')?.severity).toBe('pass');
+  });
+
+  it('validates event summary length and cover image alt when a cover image is set', () => {
+    const byId = (overrides: Parameters<typeof makeEvent>[0], id: string) =>
+      evaluateAssistantInput(makeEvent(overrides)).findings.find((f) => f.ruleId === id);
+
+    expect(byId({ summary: '' }, 'event.summary')?.severity).toBe('warning');
+    expect(byId({ summary: 'Too short.' }, 'event.summary')?.severity).toBe('warning');
+    expect(byId({}, 'event.summary')?.severity).toBe('pass');
+    expect(byId({ summary: 'x'.repeat(305) }, 'event.summary')?.severity).toBe('warning');
+
+    expect(byId({ imageUrl: '', imageAlt: '' }, 'event.cover_image')?.severity).toBe('warning');
+    expect(byId({ imageUrl: '', imageAlt: '' }, 'event.cover_image_alt')).toBeUndefined();
+    const missingDesc = byId(
+      { imageUrl: 'https://media.example.com/event.png', imageAlt: '' },
+      'event.cover_image_alt',
+    );
+    expect(missingDesc?.severity).toBe('warning');
+    expect(missingDesc?.message).toContain('description');
+    expect(
+      byId({ imageUrl: 'https://media.example.com/event.png', imageAlt: 'IMG_1024.png' }, 'event.cover_image_alt')?.severity,
+    ).toBe('warning');
+    expect(
+      byId(
+        { imageUrl: 'https://media.example.com/event.png', imageAlt: 'Workshop speakers presenting on stage' },
+        'event.cover_image_alt',
+      )?.severity,
+    ).toBe('pass');
+  });
+});
+
+describe('writing assistant rules (Release Notes)', () => {
+  it('omits SEO checks, uses Version labels, and keeps empty drafts skipped', () => {
+    const blank = evaluateAssistantInput(
+      releaseNoteToAssistantInput({
+        formData: { version: '', date: '', bodyHtml: '<h2><br></h2>', bodyMarkdown: '' },
+      }),
+    );
+    const byId = (id: string) => blank.findings.find((f) => f.ruleId === id);
+
+    expect(byId('seo.title.length')).toBeUndefined();
+    expect(byId('seo.meta_description.length')).toBeUndefined();
+    expect(byId('common.required.heading')?.message).toBe('Version is required.');
+    expect(byId('common.required.body')?.message).toBe('Release notes body is empty.');
+    expect(byId('release_note.date')?.severity).toBe('warning');
+    expect(byId('release_note.items')?.severity).toBe('skipped');
+  });
+
+  it('validates release date and itemized section structure', () => {
+    const check = (date: string, bodyMarkdown: string, bodyHtml = '<p>Release update content.</p>') =>
+      evaluateAssistantInput(
+        releaseNoteToAssistantInput({
+          formData: { version: '2.4', date, bodyHtml, bodyMarkdown },
+        }),
+      );
+
+    expect(check('2027-01-30', 'Plain release summary with no section headings.').findings.find((f) => f.ruleId === 'release_note.items')?.severity).toBe('warning');
+    expect(check('not-a-date', '## Fixes\n\n- Fixed login redirect.').findings.find((f) => f.ruleId === 'release_note.date')?.severity).toBe('warning');
+    expect(check('2027-01-30', '## Fixes\n').findings.find((f) => f.ruleId === 'release_note.items')?.severity).toBe('warning');
+    expect(check('2027-01-30', '## Fixes\n\nFixed several bugs in one prose paragraph.').findings.find((f) => f.ruleId === 'release_note.items')?.severity).toBe('warning');
+    expect(
+      check('2027-01-30', '## Fixes\n\n- Fixed login. Updated session cookie. Added retries.').findings.find((f) => f.ruleId === 'release_note.items')?.severity,
+    ).toBe('warning');
+
+    const clean = check(
+      '2027-01-30',
+      '## New Features\n\n- Added writing assistant checks for FAQs.\n- Added writing assistant checks for Events.\n\n## Fixes\n\n- Split list items into separate sentences.',
+      '<h2>New Features</h2><ul><li>Added writing assistant checks for FAQs.</li><li>Added writing assistant checks for Events.</li></ul><h2>Fixes</h2><ul><li>Split list items into separate sentences.</li></ul>',
+    );
+    expect(clean.findings.find((f) => f.ruleId === 'release_note.date')?.severity).toBe('pass');
+    expect(clean.findings.find((f) => f.ruleId === 'release_note.items')?.severity).toBe('pass');
   });
 });

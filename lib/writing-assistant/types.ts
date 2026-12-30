@@ -1,3 +1,4 @@
+import type { ReleaseNoteSection } from '@/lib/release-notes-parser';
 import type { ParsedHtmlData } from './text';
 
 export type AssistantEntityType = 'blog' | 'whitepaper' | 'faq' | 'event' | 'release_note';
@@ -19,7 +20,30 @@ export interface BlogEntityMeta {
   relatedSlugs?: string[];
 }
 
-export type AssistantEntityMeta = BlogEntityMeta;
+export interface WhitepaperEntityMeta {
+  slug?: string;
+}
+
+export interface EventEntityMeta {
+  slug?: string;
+  format?: string;
+  startAt?: string;
+  endAt?: string;
+  timeZone?: string;
+  location?: string;
+  onlineUrl?: string;
+}
+
+export interface ReleaseNoteEntityMeta {
+  releaseDate?: string;
+  sections?: ReleaseNoteSection[];
+}
+
+export type AssistantEntityMeta =
+  | BlogEntityMeta
+  | WhitepaperEntityMeta
+  | EventEntityMeta
+  | ReleaseNoteEntityMeta;
 
 /** Normalized editor draft passed into `evaluateAssistantInput`. */
 export interface AssistantInput {

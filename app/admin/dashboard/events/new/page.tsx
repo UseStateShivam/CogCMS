@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -18,6 +18,8 @@ import { useToast } from '@/components/admin/toast-provider';
 import { TOAST_MESSAGES } from '@/components/admin/toast-messages';
 import { eventSlugSchema, optionalEventUrlSchema } from '@/lib/validation/event';
 import { RevisionDrawer } from '@/components/admin/RevisionDrawer';
+import { WritingAssistantPanel } from '@/components/admin/WritingAssistantPanel';
+import { eventToAssistantInput } from '@/lib/writing-assistant/adapters/event';
 import 'react-quill-new/dist/quill.snow.css';
 
 const ReactQuill = dynamic(() => import('react-quill-new'), { ssr: false });
@@ -519,6 +521,29 @@ function Editor() {
     };
   }, [storageKey, isDirty, form]);
   const leaveGuard = useLeaveGuard(isDirty, clearFormState);
+  const [showAssistant, setShowAssistant] = useState(false);
+
+  const assistantInput = useMemo(
+    () =>
+      eventToAssistantInput({
+        formData: form,
+        sitePrimaryDomain: site?.primaryDomain,
+      }),
+    [form, site?.primaryDomain],
+  );
+
+  const handleFocusAssistantField = useCallback((targetField: string) => {
+    if (window.matchMedia('(max-width: 1023px)').matches) {
+      setShowAssistant(false);
+    }
+    const element =
+      targetField === 'content'
+        ? document.querySelector<HTMLElement>('.event-description .ql-editor')
+        : (document.querySelector<HTMLElement>(`[name="${targetField}"]`) ??
+          document.querySelector<HTMLElement>(`[data-assistant-field="${targetField}"] button`));
+    element?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    element?.focus();
+  }, []);
   const modules = useMemo(
     () => ({
       toolbar: [
@@ -641,6 +666,7 @@ function Editor() {
     <label className="grid gap-1.5 text-sm font-medium text-stone-700">
       {label}
       <input
+        name={key}
         className={inputClass}
         type={options.type || 'text'}
         maxLength={options.maxLength}
@@ -676,7 +702,7 @@ function Editor() {
     </label>
   );
   return (
-    <section className="mx-auto max-w-7xl px-5 py-8 sm:px-8 sm:py-12">
+    <div className="min-h-screen lg:flex lg:h-[100dvh] lg:flex-col lg:overflow-hidden">
       <style jsx global>{`
         .event-description .ql-container {
           height: auto;
@@ -686,52 +712,76 @@ function Editor() {
           overflow-y: auto;
         }
       `}</style>
-      <div className="flex flex-wrap items-end justify-between gap-5 border-b border-stone-200 pb-7">
-        <div>
-          <Link className="text-sm font-medium text-orange-700" href="/admin/dashboard/events">
-            ← Events
-          </Link>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight">
-            {editSlug ? 'Edit event' : 'Create event'}
-          </h1>
-          <p className="mt-2 text-sm text-stone-500">Share an experience with your audience.</p>
-        </div>
-        <div className="flex gap-2">
-          <button
-            disabled={busy || loading}
-            onClick={() => save('draft')}
-            className="rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-sm font-semibold disabled:opacity-50"
-          >
-            Save draft
-          </button>
-          {editingEventId && (
+      <div className="shrink-0 border-b border-stone-200 bg-[#f8f6f3]/95 px-5 py-5 backdrop-blur-lg sm:px-8">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <Link className="text-sm font-medium text-orange-700" href="/admin/dashboard/events">
+              ← Events
+            </Link>
+            <h1 className="mt-2 text-3xl font-semibold tracking-tight">
+              {editSlug ? 'Edit event' : 'Create event'}
+            </h1>
+            <p className="mt-2 text-sm text-stone-500">Share an experience with your audience.</p>
+          </div>
+          <div className="flex gap-2">
             <button
               type="button"
               disabled={busy || loading}
-              onClick={() => setShowRevisions(true)}
-              className="rounded-xl border border-stone-300 bg-white px-3 py-2.5 text-sm font-semibold text-stone-700 hover:bg-stone-50"
+              onClick={() => save('draft')}
+              className="rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-sm font-semibold disabled:opacity-50"
             >
-              Revisions
+              Save draft
             </button>
-          )}
-          <button
-            disabled={busy || loading}
-            onClick={() => save('publish')}
-            className="rounded-xl bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-orange-700 disabled:opacity-50"
-          >
-            {busy ? 'Saving…' : 'Publish event'}
-          </button>
+            <button
+              type="button"
+              aria-pressed={showAssistant}
+              onClick={() => setShowAssistant((open) => !open)}
+              className={`rounded-xl border px-3 py-2.5 text-sm font-semibold transition-colors ${
+                showAssistant
+                  ? 'border-stone-400 bg-stone-100 text-stone-900'
+                  : 'border-stone-300 bg-white text-stone-700 hover:bg-stone-50'
+              }`}
+            >
+              Assistant
+            </button>
+            {editingEventId && (
+              <button
+                type="button"
+                disabled={busy || loading}
+                onClick={() => setShowRevisions(true)}
+                className="rounded-xl border border-stone-300 bg-white px-3 py-2.5 text-sm font-semibold text-stone-700 hover:bg-stone-50"
+              >
+                Revisions
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={busy || loading}
+              onClick={() => save('publish')}
+              className="rounded-xl bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-orange-700 disabled:opacity-50"
+            >
+              {busy ? 'Saving…' : 'Publish event'}
+            </button>
+          </div>
         </div>
       </div>
-      {error && (
-        <p role="alert" className="mt-5 rounded-xl bg-red-50 p-4 text-sm text-red-700">
-          {error}
-        </p>
-      )}
-      {loading ? (
-        <p className="py-12 text-stone-500">Loading event…</p>
-      ) : (
-        <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start">
+
+      <div className="flex min-h-0 flex-1 lg:overflow-hidden">
+        <main className="min-w-0 flex-1 lg:overflow-y-auto">
+          <section className="mx-auto max-w-7xl px-5 py-8 sm:px-8">
+            {error && (
+              <p role="alert" className="mb-5 rounded-xl bg-red-50 p-4 text-sm text-red-700">
+                {error}
+              </p>
+            )}
+            {loading ? (
+              <p className="py-12 text-stone-500">Loading event…</p>
+            ) : (
+              <div
+                className={`grid gap-6 lg:items-start ${
+                  showAssistant ? 'grid-cols-1' : 'lg:grid-cols-[minmax(0,1fr)_380px]'
+                }`}
+              >
           <div className="min-w-0 space-y-5">
             <div className="space-y-4 rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
               <h2 className="text-lg font-semibold">Event details</h2>
@@ -803,7 +853,10 @@ function Editor() {
                     <p className="mt-1 text-xs text-stone-500">
                       Drag and drop or choose a file · 16:9 recommended
                     </p>
-                    <div className="mt-4 flex flex-wrap justify-center gap-2">
+                    <div
+                      data-assistant-field="imageUrl"
+                      className="mt-4 flex flex-wrap justify-center gap-2"
+                    >
                       <button
                         type="button"
                         disabled={busy}
@@ -888,6 +941,7 @@ function Editor() {
               <label className="grid gap-1.5 text-sm font-medium text-stone-700">
                 Summary
                 <textarea
+                  name="summary"
                   className={`${inputClass} min-h-24 resize-y`}
                   rows={3}
                   maxLength={3000}
@@ -932,27 +986,32 @@ function Editor() {
             <div className="space-y-4 rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
               <h2 className="text-lg font-semibold">Date & location</h2>
               <div className="grid gap-4 sm:grid-cols-2">
-                <DateTimePicker
-                  label="Start"
-                  value={form.startAt}
-                  timeZone={form.timeZone}
-                  open={openPicker === 'start'}
-                  onOpenChange={(open) => setOpenPicker(open ? 'start' : null)}
-                  onChange={(value) => set('startAt', value)}
-                />
-                <DateTimePicker
-                  label="End"
-                  value={form.endAt}
-                  timeZone={form.timeZone}
-                  open={openPicker === 'end'}
-                  onOpenChange={(open) => setOpenPicker(open ? 'end' : null)}
-                  onChange={(value) => set('endAt', value)}
-                />
+                <div data-assistant-field="startAt">
+                  <DateTimePicker
+                    label="Start"
+                    value={form.startAt}
+                    timeZone={form.timeZone}
+                    open={openPicker === 'start'}
+                    onOpenChange={(open) => setOpenPicker(open ? 'start' : null)}
+                    onChange={(value) => set('startAt', value)}
+                  />
+                </div>
+                <div data-assistant-field="endAt">
+                  <DateTimePicker
+                    label="End"
+                    value={form.endAt}
+                    timeZone={form.timeZone}
+                    open={openPicker === 'end'}
+                    onOpenChange={(open) => setOpenPicker(open ? 'end' : null)}
+                    onChange={(value) => set('endAt', value)}
+                  />
+                </div>
               </div>
               {field('Time zone (IANA)', 'timeZone', { placeholder: 'Asia/Kolkata' })}
               <label className="grid gap-1.5 text-sm font-medium text-stone-700">
                 Event format
                 <select
+                  name="format"
                   className={inputClass}
                   value={form.format}
                   onChange={(e) => set('format', e.target.value)}
@@ -1071,7 +1130,13 @@ function Editor() {
               {field('SEO description', 'metaDescription')}
             </div>
           </div>
-          <aside className="min-w-0 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto">
+          <aside
+            className={`min-w-0 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm ${
+              showAssistant
+                ? ''
+                : 'lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto'
+            }`}
+          >
             <h2 className="text-sm font-semibold">Live preview</h2>
             <p className="mt-1 text-xs text-stone-500">
               Approximate preview; each website controls its own design.
@@ -1117,8 +1182,17 @@ function Editor() {
               </div>
             </div>
           </aside>
-        </div>
-      )}
+              </div>
+            )}
+          </section>
+        </main>
+        <WritingAssistantPanel
+          isOpen={showAssistant}
+          onClose={() => setShowAssistant(false)}
+          input={assistantInput}
+          onFocusField={handleFocusAssistantField}
+        />
+      </div>
       <ConfirmDialog {...leaveGuard.dialogProps} />
       <RevisionDrawer
         isOpen={showRevisions}
@@ -1167,7 +1241,7 @@ function Editor() {
           showToast('success', 'Version restored as draft successfully');
         }}
       />
-    </section>
+    </div>
   );
 }
 export default function NewEventPage() {

@@ -69,40 +69,59 @@ export const headingStructureRule: AssistantRule = {
   },
 };
 
+export function evaluateCoverImageAlt(
+  input: AssistantInput,
+  ruleId = 'long_form.cover_image_alt',
+  options?: {
+    noun?: string;
+    missingHint?: string;
+    filenameHint?: string;
+    passMessage?: string;
+  },
+): AssistantFinding | null {
+  const hasCover = Boolean(input.media?.coverUrl?.trim());
+  const tracksCoverAlt = input.media?.coverAlt !== undefined;
+  if (!hasCover || !tracksCoverAlt) return null;
+
+  const noun = options?.noun ?? 'alt text';
+  const coverAlt = input.media!.coverAlt!.trim();
+  if (!coverAlt) {
+    return {
+      ruleId,
+      severity: 'warning',
+      targetField: 'imageAlt',
+      message: `Cover image is missing ${noun}.`,
+      hint:
+        options?.missingHint ??
+        'Describe the cover image concisely for screen readers and image search.',
+    };
+  }
+  if (isFilenameLikeAlt(coverAlt)) {
+    return {
+      ruleId,
+      severity: 'warning',
+      targetField: 'imageAlt',
+      message: `Cover image ${noun} looks like a filename.`,
+      hint:
+        options?.filenameHint ?? 'Replace it with a brief description of what the image conveys.',
+    };
+  }
+  return {
+    ruleId,
+    severity: 'pass',
+    targetField: 'imageAlt',
+    message: options?.passMessage ?? `Cover image has ${noun}.`,
+  };
+}
+
 export const imageAltTextRule: AssistantRule = {
   id: 'long_form.image_alt',
   run(input: AssistantInput, htmlData: ParsedHtmlData): AssistantFinding[] {
     const findings: AssistantFinding[] = [];
     const { images } = htmlData;
-    const hasCover = Boolean(input.media?.coverUrl?.trim());
-    const tracksCoverAlt = input.media?.coverAlt !== undefined;
-
-    if (hasCover && tracksCoverAlt) {
-      const coverAlt = input.media!.coverAlt!.trim();
-      if (!coverAlt) {
-        findings.push({
-          ruleId: 'long_form.cover_image_alt',
-          severity: 'warning',
-          targetField: 'imageAlt',
-          message: 'Cover image is missing alt text.',
-          hint: 'Describe the cover image concisely for screen readers and image search.',
-        });
-      } else if (isFilenameLikeAlt(coverAlt)) {
-        findings.push({
-          ruleId: 'long_form.cover_image_alt',
-          severity: 'warning',
-          targetField: 'imageAlt',
-          message: 'Cover image alt text looks like a filename.',
-          hint: 'Replace it with a brief description of what the image conveys.',
-        });
-      } else {
-        findings.push({
-          ruleId: 'long_form.cover_image_alt',
-          severity: 'pass',
-          targetField: 'imageAlt',
-          message: 'Cover image has alt text.',
-        });
-      }
+    const coverFinding = evaluateCoverImageAlt(input);
+    if (coverFinding) {
+      findings.push(coverFinding);
     }
 
     if (images.length > 0) {

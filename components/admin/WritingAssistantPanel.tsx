@@ -47,13 +47,23 @@ const FIELD_LABELS: Record<string, string> = {
   title: 'Title',
   slug: 'URL slug',
   excerpt: 'Excerpt',
+  description: 'Description',
+  summary: 'Summary',
   content: 'Body content',
+  imageUrl: 'Cover image',
   imageAlt: 'Cover image alt',
   metaTitle: 'Meta title',
   metaDescription: 'Meta description',
   question: 'Question',
   answer: 'Answer',
   version: 'Version',
+  date: 'Release date',
+  startAt: 'Start time',
+  endAt: 'End time',
+  timeZone: 'Time zone',
+  format: 'Event format',
+  location: 'Location',
+  onlineUrl: 'Online URL',
 };
 
 function FindingItem({

@@ -1,5 +1,8 @@
 import { commonRules } from './rules/common';
+import { eventRules } from './rules/event';
+import { faqRules } from './rules/faq';
 import { longFormRules } from './rules/long-form';
+import { releaseNoteRules } from './rules/release-note';
 import { extractHtmlDocumentData } from './text';
 import type {
   AssistantCounts,
@@ -10,9 +13,12 @@ import type {
   AssistantRule,
 } from './types';
 
-// Entity-keyed registry: follow-up PRs register whitepapers, FAQs, events, and release notes here.
-const ENTITY_RULE_MAP: Partial<Record<AssistantEntityType, AssistantRule[]>> = {
+const ENTITY_RULE_MAP: Record<AssistantEntityType, AssistantRule[]> = {
   blog: [...commonRules, ...longFormRules],
+  whitepaper: [...commonRules, ...longFormRules],
+  faq: [...commonRules, ...faqRules],
+  event: [...commonRules, ...eventRules],
+  release_note: [...commonRules, ...releaseNoteRules],
 };
 
 export function evaluateAssistantInput(input: AssistantInput): AssistantReport {

@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useMemo, useState, type ChangeEvent } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState, type ChangeEvent } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -17,6 +17,8 @@ import {
 import { editorHtmlToMarkdown, markdownToEditorHtml } from '@/lib/release-notes-editor';
 import { publicUrlFor } from '@/lib/site/urls';
 import { ConfirmDialog } from '@/components/admin/confirm-dialog';
+import { WritingAssistantPanel } from '@/components/admin/WritingAssistantPanel';
+import { releaseNoteToAssistantInput } from '@/lib/writing-assistant/adapters/release-note';
 import { makeFormStateKey, useSessionFormState } from '@/lib/admin/session-form-state';
 import { useLeaveGuard } from '@/lib/admin/use-leave-guard';
 
@@ -127,6 +129,28 @@ function ReleaseNoteEditor() {
     },
   });
   const leaveGuard = useLeaveGuard(isDirty, clearFormState);
+  const [showAssistant, setShowAssistant] = useState(false);
+
+  const assistantInput = useMemo(
+    () =>
+      releaseNoteToAssistantInput({
+        formData: { version, date, bodyHtml, bodyMarkdown },
+        sitePrimaryDomain: site?.primaryDomain,
+      }),
+    [version, date, bodyHtml, bodyMarkdown, site?.primaryDomain],
+  );
+
+  const handleFocusAssistantField = useCallback((targetField: string) => {
+    if (window.matchMedia('(max-width: 1023px)').matches) {
+      setShowAssistant(false);
+    }
+    const element =
+      targetField === 'content'
+        ? document.querySelector<HTMLElement>('.release-note-content .ql-editor')
+        : document.querySelector<HTMLElement>(`[name="${targetField}"]`);
+    element?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    element?.focus();
+  }, []);
   const preview = useMemo(() => {
     const dateLabel = formatHumanDateFromInput(date) || 'January 1, 2026';
     return parseReleaseNoteFile(
@@ -176,43 +200,64 @@ function ReleaseNoteEditor() {
   const publicBase = site ? publicUrlFor(site, 'releaseNotes') : '';
 
   return (
-    <section className="mx-auto max-w-7xl px-5 py-8 sm:px-8 sm:py-12">
-      <div className="flex flex-col gap-5 border-b border-stone-200 pb-7 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <Link
-            href="/admin/dashboard/release-notes"
-            className="text-sm font-medium text-orange-700 hover:text-orange-800"
-          >
-            ← Release notes
-          </Link>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight">
-            {editSlug ? 'Edit release note' : 'New release note'}
-          </h1>
-        </div>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            disabled={loading || saving}
-            onClick={() => save('draft')}
-            className="rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-sm font-semibold text-stone-700 disabled:opacity-50"
-          >
-            Save draft
-          </button>
-          <button
-            type="button"
-            disabled={loading || saving}
-            onClick={() => save('publish')}
-            className="rounded-xl bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-orange-700 disabled:opacity-50"
-          >
-            {saving ? 'Saving…' : 'Publish'}
-          </button>
+    <div className="min-h-screen lg:flex lg:h-[100dvh] lg:flex-col lg:overflow-hidden">
+      <div className="shrink-0 border-b border-stone-200 bg-[#f8f6f3]/95 px-5 py-5 backdrop-blur-lg sm:px-8">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <Link
+              href="/admin/dashboard/release-notes"
+              className="text-sm font-medium text-orange-700 hover:text-orange-800"
+            >
+              ← Release notes
+            </Link>
+            <h1 className="mt-2 text-3xl font-semibold tracking-tight">
+              {editSlug ? 'Edit release note' : 'New release note'}
+            </h1>
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={loading || saving}
+              onClick={() => save('draft')}
+              className="rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-sm font-semibold text-stone-700 disabled:opacity-50"
+            >
+              Save draft
+            </button>
+            <button
+              type="button"
+              aria-pressed={showAssistant}
+              onClick={() => setShowAssistant((open) => !open)}
+              className={`rounded-xl border px-3 py-2.5 text-sm font-semibold transition-colors ${
+                showAssistant
+                  ? 'border-stone-400 bg-stone-100 text-stone-900'
+                  : 'border-stone-300 bg-white text-stone-700 hover:bg-stone-50'
+              }`}
+            >
+              Assistant
+            </button>
+            <button
+              type="button"
+              disabled={loading || saving}
+              onClick={() => save('publish')}
+              className="rounded-xl bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-orange-700 disabled:opacity-50"
+            >
+              {saving ? 'Saving…' : 'Publish'}
+            </button>
+          </div>
         </div>
       </div>
 
-      {loading ? (
-        <p className="py-12 text-sm text-stone-500">Loading release note…</p>
-      ) : (
-        <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_520px] lg:items-start">
+      <div className="flex min-h-0 flex-1 lg:overflow-hidden">
+        <main className="min-w-0 flex-1 lg:overflow-y-auto">
+          <section className="mx-auto max-w-7xl px-5 py-8 sm:px-8">
+            {loading ? (
+              <p className="py-12 text-sm text-stone-500">Loading release note…</p>
+            ) : (
+              <div
+                className={`grid gap-6 lg:items-start ${
+                  showAssistant ? 'grid-cols-1' : 'lg:grid-cols-[minmax(0,1fr)_520px]'
+                }`}
+              >
           <div className="space-y-5 rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
             <div className="grid gap-4 sm:grid-cols-2">
               <Field
@@ -234,7 +279,7 @@ function ReleaseNoteEditor() {
               <label className="text-xs font-semibold uppercase tracking-wider text-stone-500">
                 Content
               </label>
-              <div className="mt-2 min-h-[420px] rounded-xl border border-stone-200 bg-white p-1 [&_.ql-editor>h2:only-child:has(>br:only-child)]:before:pointer-events-none [&_.ql-editor>h2:only-child:has(>br:only-child)]:before:absolute [&_.ql-editor>h2:only-child:has(>br:only-child)]:before:font-normal [&_.ql-editor>h2:only-child:has(>br:only-child)]:before:text-stone-400 [&_.ql-editor>h2:only-child:has(>br:only-child)]:before:content-['Section_title,_e.g._New_Features']">
+              <div className="release-note-content mt-2 min-h-[420px] rounded-xl border border-stone-200 bg-white p-1 [&_.ql-editor>h2:only-child:has(>br:only-child)]:before:pointer-events-none [&_.ql-editor>h2:only-child:has(>br:only-child)]:before:absolute [&_.ql-editor>h2:only-child:has(>br:only-child)]:before:font-normal [&_.ql-editor>h2:only-child:has(>br:only-child)]:before:text-stone-400 [&_.ql-editor>h2:only-child:has(>br:only-child)]:before:content-['Section_title,_e.g._New_Features']">
                 <div
                   id="release-note-toolbar"
                   className="rounded-t-lg border-b border-stone-200 bg-stone-50 px-2 py-1.5"
@@ -271,7 +316,11 @@ function ReleaseNoteEditor() {
             </div>
           </div>
 
-          <aside className="sticky top-6 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
+          <aside
+            className={`rounded-2xl border border-stone-200 bg-white p-5 shadow-sm ${
+              showAssistant ? '' : 'sticky top-6'
+            }`}
+          >
             <div className="mb-4">
               <h2 className="text-sm font-semibold">Live preview</h2>
               <p className="mt-1 text-xs text-stone-500">
@@ -287,10 +336,19 @@ function ReleaseNoteEditor() {
               URL: {publicBase}#{preview.slug}
             </p>
           </aside>
-        </div>
-      )}
+              </div>
+            )}
+          </section>
+        </main>
+        <WritingAssistantPanel
+          isOpen={showAssistant}
+          onClose={() => setShowAssistant(false)}
+          input={assistantInput}
+          onFocusField={handleFocusAssistantField}
+        />
+      </div>
       <ConfirmDialog {...leaveGuard.dialogProps} />
-    </section>
+    </div>
   );
 }
 

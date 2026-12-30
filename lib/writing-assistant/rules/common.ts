@@ -23,27 +23,41 @@ function bodyTargetField(entityType: AssistantEntityType): string {
   return entityType === 'faq' ? 'answer' : 'content';
 }
 
+function headingLabel(entityType: AssistantEntityType): string {
+  if (entityType === 'faq') return 'Question';
+  if (entityType === 'release_note') return 'Version';
+  return 'Title';
+}
+
+function bodyLabel(entityType: AssistantEntityType): string {
+  if (entityType === 'faq') return 'Answer';
+  if (entityType === 'release_note') return 'Release notes body';
+  return 'Body content';
+}
+
 export const requiredFieldsRule: AssistantRule = {
   id: 'common.required',
   run(input: AssistantInput): AssistantFinding[] {
     const findings: AssistantFinding[] = [];
     const headingField = headingTargetField(input.entityType);
     const bodyField = bodyTargetField(input.entityType);
+    const hLabel = headingLabel(input.entityType);
+    const bLabel = bodyLabel(input.entityType);
 
     if (!input.heading.trim()) {
       findings.push({
         ruleId: 'common.required.heading',
         severity: 'error',
         targetField: headingField,
-        message: 'Title is required.',
-        hint: 'Add a clear, descriptive title before publishing.',
+        message: `${hLabel} is required.`,
+        hint: `Add a clear ${hLabel.toLowerCase()} before publishing.`,
       });
     } else {
       findings.push({
         ruleId: 'common.required.heading',
         severity: 'pass',
         targetField: headingField,
-        message: 'Title is filled in.',
+        message: `${hLabel} is filled in.`,
       });
     }
 
@@ -55,7 +69,7 @@ export const requiredFieldsRule: AssistantRule = {
           severity: 'error',
           targetField: 'slug',
           message: 'URL slug is required.',
-          hint: 'Set a URL-friendly slug under SEO settings.',
+          hint: 'Set a URL-friendly slug before publishing.',
         });
       } else {
         findings.push({
@@ -72,15 +86,15 @@ export const requiredFieldsRule: AssistantRule = {
         ruleId: 'common.required.body',
         severity: 'error',
         targetField: bodyField,
-        message: 'Body content is empty.',
-        hint: 'Write the main content before publishing.',
+        message: `${bLabel} is empty.`,
+        hint: `Write the ${bLabel.toLowerCase()} before publishing.`,
       });
     } else {
       findings.push({
         ruleId: 'common.required.body',
         severity: 'pass',
         targetField: bodyField,
-        message: 'Body content is present.',
+        message: `${bLabel} is present.`,
       });
     }
 
@@ -150,39 +164,72 @@ export const seoMetaRule: AssistantRule = {
     if (input.seo === null) return [];
 
     const findings: AssistantFinding[] = [];
-    const metaTitle = input.seo.metaTitle?.trim() ?? '';
-    const effectiveTitle = metaTitle || input.heading.trim();
-    const titleField = metaTitle ? 'metaTitle' : headingTargetField(input.entityType);
+    const titleField = headingTargetField(input.entityType);
+    const title = input.heading.trim();
 
-    if (!effectiveTitle) {
+    if (!title) {
       findings.push({
-        ruleId: 'seo.title.length',
+        ruleId: 'title.length',
         severity: 'skipped',
-        targetField: 'metaTitle',
-        message: 'Add a title or meta title to check SEO title length.',
+        targetField: titleField,
+        message: 'Add a title to check title length.',
       });
-    } else if (effectiveTitle.length < SEO_TITLE_MIN) {
+    } else if (title.length < SEO_TITLE_MIN) {
       findings.push({
-        ruleId: 'seo.title.length',
+        ruleId: 'title.length',
         severity: 'warning',
         targetField: titleField,
-        message: `SEO title is ${effectiveTitle.length} chars (aim for ${SEO_TITLE_MIN}–${SEO_TITLE_MAX}).`,
+        message: `Title is ${title.length} chars (aim for ${SEO_TITLE_MIN}–${SEO_TITLE_MAX}).`,
         hint: 'Make the title more descriptive so readers know what the page covers.',
       });
-    } else if (effectiveTitle.length > SEO_TITLE_MAX) {
+    } else if (title.length > SEO_TITLE_MAX) {
+      findings.push({
+        ruleId: 'title.length',
+        severity: 'warning',
+        targetField: titleField,
+        message: `Title is ${title.length} chars (aim for ${SEO_TITLE_MIN}–${SEO_TITLE_MAX}).`,
+        hint: 'Consider tightening the title for easier scanning.',
+      });
+    } else {
+      findings.push({
+        ruleId: 'title.length',
+        severity: 'pass',
+        targetField: titleField,
+        message: `Title length looks good (${title.length} chars).`,
+      });
+    }
+
+    const metaTitle = input.seo.metaTitle?.trim() ?? '';
+    if (!metaTitle) {
       findings.push({
         ruleId: 'seo.title.length',
         severity: 'warning',
-        targetField: titleField,
-        message: `SEO title is ${effectiveTitle.length} chars (aim for ${SEO_TITLE_MIN}–${SEO_TITLE_MAX}).`,
+        targetField: 'metaTitle',
+        message: `Meta title is empty (aim for ${SEO_TITLE_MIN}–${SEO_TITLE_MAX} chars).`,
+        hint: 'Add a dedicated meta title to control the headline shown in search results.',
+      });
+    } else if (metaTitle.length < SEO_TITLE_MIN) {
+      findings.push({
+        ruleId: 'seo.title.length',
+        severity: 'warning',
+        targetField: 'metaTitle',
+        message: `Meta title is ${metaTitle.length} chars (aim for ${SEO_TITLE_MIN}–${SEO_TITLE_MAX}).`,
+        hint: 'Expand slightly so search readers know what the page covers.',
+      });
+    } else if (metaTitle.length > SEO_TITLE_MAX) {
+      findings.push({
+        ruleId: 'seo.title.length',
+        severity: 'warning',
+        targetField: 'metaTitle',
+        message: `Meta title is ${metaTitle.length} chars (aim for ${SEO_TITLE_MIN}–${SEO_TITLE_MAX}).`,
         hint: 'Trim to stay within typical search result title limits.',
       });
     } else {
       findings.push({
         ruleId: 'seo.title.length',
         severity: 'pass',
-        targetField: titleField,
-        message: `SEO title length looks good (${effectiveTitle.length} chars).`,
+        targetField: 'metaTitle',
+        message: `Meta title length looks good (${metaTitle.length} chars).`,
       });
     }
 
